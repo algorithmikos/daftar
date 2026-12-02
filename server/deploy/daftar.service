@@ -1,0 +1,36 @@
+[Unit]
+Description=Daftar sync server
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+User=daftar
+Group=daftar
+ExecStart=/usr/local/bin/daftar-server
+# Your own address goes in this file. See README.md.
+EnvironmentFile=/etc/daftar.env
+StateDirectory=daftar
+StateDirectoryMode=0700
+UMask=0077
+# Retries until a VPN address exists after a reboot.
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+SystemCallFilter=@system-service
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

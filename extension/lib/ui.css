@@ -1,0 +1,23 @@
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/noto-kufi-arabic';
+:root {
+  color-scheme: light dark;
+  --accent: #2f5fd0;
+  --bg: light-dark(#eef1f4, #1e232b); --sheet: light-dark(#fff, #272d37);
+  --ink: light-dark(#1c2430, #e8ecf1); --slate: light-dark(#5a6675, #a3aebb);
+  --line: light-dark(#d9dfe6, #39414d);
+  --tint: color-mix(in oklab, var(--accent) 16%, var(--bg));
+  --pick: color-mix(in oklab, var(--accent) 24%, var(--sheet));
+}
+* { box-sizing: border-box; }
+/* Set on body: Brave's extension stylesheet overrides fonts inherited from :root. */
+body { margin: 0; font: 13px/1.4 'Inter Variable', 'Noto Kufi Arabic Variable', sans-serif; background: var(--bg); color: var(--ink); }
+button, input { font: inherit; color: inherit; }
+button { border: 0; background: none; padding: 6px 10px; border-radius: 6px; cursor: default; }
+button:hover { background: color-mix(in oklab, var(--ink) 7%, transparent); }
+button:active { transform: scale(.98); }
+button.main { background: var(--ink); color: var(--bg); font-weight: 550; }
+button:disabled { opacity: .45; }
+input:not([type=color]) { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--sheet); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

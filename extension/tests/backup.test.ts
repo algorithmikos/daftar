@@ -1,0 +1,36 @@
+import 'fake-indexeddb/auto';
+import { expect, test } from 'vitest';
+import { backupName, backupSettings, isDue, runBackup } from '../lib/backup';
+import { newBackupKey, openBackup } from '../lib/backup-key';
+import { importAll } from '../lib/cleanup';
+import { DaftarDB } from '../lib/db';
+import * as s from '../lib/store';
+
+test('an encrypted backup hides its content and restores into an empty Daftar', async () => {
+  const db = new DaftarDB('b1'), files: Record<string, string> = {};
+  const save = async (n: string, c: string) => { files[n] = c; };
+  expect(await runBackup(db, save)).toBe(false); // off
+  await db.meta.put({ key: 'backup', value: await newBackupKey('correct horse battery') });
+  expect(await runBackup(db, save)).toBe(false); // empty
+  expect(files).toEqual({});
+  await s.saveBookmark(db, { url: 'https://a.com/', title: 'لا تصالح', folder_id: await s.ensureFolderPath(db, 'شعر') });
+  expect(await runBackup(db, save)).toBe(true);
+  const file = files[backupName()]!;
+  expect(file.includes('a.com')).toBe(false);
+  await expect(openBackup(JSON.parse(file), 'the wrong password')).rejects.toThrow('Wrong password');
+  const other = new DaftarDB('b2');
+  await importAll(other, await openBackup(JSON.parse(file), 'correct horse battery'));
+  expect(await other.bookmarks.toArray()).toEqual(await db.bookmarks.toArray());
+});
+
+test('a failed save is reported, stays due, and there are only seven names', async () => {
+  const db = new DaftarDB('b3');
+  await s.createFolder(db, 'x');
+  await db.meta.put({ key: 'backup', value: {} });
+  expect(await runBackup(db, async () => { throw new Error('disk full'); })).toBe(false);
+  expect((await backupSettings(db))!.error).toContain('disk full');
+  expect(isDue((await backupSettings(db))!)).toBe(true);
+  await runBackup(db, async () => {});
+  expect([(await backupSettings(db))!.error, isDue((await backupSettings(db))!)]).toEqual([null, false]);
+  expect(new Set(Array.from({ length: 60 }, (_, i) => backupName(new Date(2026, 0, i + 1)))).size).toBe(7);
+});
