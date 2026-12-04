@@ -34,3 +34,10 @@ test('a failed save is reported, stays due, and there are only seven names', asy
   expect([(await backupSettings(db))!.error, isDue((await backupSettings(db))!)]).toEqual([null, false]);
   expect(new Set(Array.from({ length: 60 }, (_, i) => backupName(new Date(2026, 0, i + 1)))).size).toBe(7);
 });
+
+test('after a failed automatic backup, no retry happens until the next day', async () => {
+  const { shouldAutoBackup } = await import('../lib/backup');
+  const day = new Date(2026, 11, 4, 9), later = new Date(2026, 11, 4, 23), next = new Date(2026, 11, 5, 0, 1);
+  const s = { last: new Date(2026, 11, 3).getTime(), failedAt: day.getTime() };
+  expect([shouldAutoBackup(s, later), shouldAutoBackup(s, next), shouldAutoBackup({ last: s.last }, later)]).toEqual([false, true, true]);
+});

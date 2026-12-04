@@ -2,7 +2,7 @@ import type { Browser } from 'wxt/browser';
 import { DaftarDB } from '../lib/db';
 import { endSession, sweep } from '../lib/cleanup';
 import { menuItems, runMenu } from '../lib/menus';
-import { b64, backupSettings, isDue, runBackup } from '../lib/backup';
+import { b64, backupSettings, runBackup, shouldAutoBackup } from '../lib/backup';
 import { config, syncOnce } from '../lib/sync';
 import { saveSessionTabs, tabsOf } from '../lib/store';
 import { ownedTabs, startSession, switchSession, windowHolding, type TabsApi } from '../lib/switch';
@@ -34,26 +34,31 @@ export default defineBackground(() => {
     } catch (e: any) { await db.meta.put({ key: 'sync_status', value: { at: Date.now(), error: String(e?.message ?? e) } }); }
     finally { syncing = null; }
   })();
+  const ASKS = 'the browser asked where to save the file. Turn off "Ask where to save each file before downloading" in the browser\'s Downloads settings, then press Back up now.';
   async function saveFile(filename: string, content: string) {
     if (!browser.downloads) throw new Error('Daftar may not save files. Turn automatic backup off and on again.');
     const url = 'data:application/json;base64,' + b64(new TextEncoder().encode(content));
     const id = await browser.downloads.download({ url, filename, conflictAction: 'overwrite', saveAs: false });
+    // Never leave a download behind: an abandoned one can sit in a "Save as" dialog and pile up.
+    const stop = () => browser.downloads.cancel(id).catch(() => {});
     for (let i = 0; i < 60; i++) {
       const [d] = await browser.downloads.search({ id });
       if (d?.state === 'complete') return;
-      if (d?.state === 'interrupted') throw new Error(`the file could not be saved (${d.error ?? 'unknown reason'})`);
+      if (d?.state === 'interrupted') throw new Error(d.error === 'USER_CANCELED' ? ASKS : `the file could not be saved (${d.error ?? 'unknown reason'})`);
+      // No file name after a few seconds means the browser is asking the user where to save.
+      if (i >= 6 && d?.state === 'in_progress' && !d.filename) { await stop(); throw new Error(ASKS); }
       await new Promise(r => setTimeout(r, 500));
     }
+    await stop();
     throw new Error('saving the file took too long');
   }
   let backing: Promise<unknown> | null = null;
   const backupNow = () => backing ??= runBackup(db, saveFile).finally(() => { backing = null; });
   // Checked on the sync alarm: a slower alarm of its own would restart each time the worker wakes.
-  let failedAt = 0;
+  // The failure is stored, not kept in memory, so a waking worker never retries (and prompts) again.
   async function backupIfDue() {
     const s = await backupSettings(db);
-    if (!s || !isDue(s) || Date.now() - failedAt < 3_600_000) return;
-    if (!await backupNow()) failedAt = Date.now();
+    if (s && shouldAutoBackup(s)) await backupNow();
   }
   let soon: ReturnType<typeof setTimeout> | undefined;
   const syncSoon = () => { clearTimeout(soon); soon = setTimeout(() => void syncNow(), 2000); };

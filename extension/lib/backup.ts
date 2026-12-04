@@ -1,7 +1,7 @@
 import type { DaftarDB } from './db';
 import { exportAll } from './store';
 
-export interface BackupSettings { key?: CryptoKey; salt?: string; last?: number; error?: string | null }
+export interface BackupSettings { key?: CryptoKey; salt?: string; last?: number; error?: string | null; failedAt?: number }
 const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 const text = new TextEncoder();
 export const b64 = (b: Uint8Array) => { let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return btoa(s); };
@@ -11,6 +11,9 @@ export const backupSettings = async (db: DaftarDB) => (await db.meta.get('backup
 /** One file per weekday, so there are never more than seven. */
 export const backupName = (now = new Date()) => `Daftar/daftar-backup-${DAYS[now.getDay()]}.json`;
 export const isDue = (s: BackupSettings, now = new Date()) => !s.last || new Date(s.last).toDateString() !== now.toDateString();
+/** Automatic backups try once a day: a failed try (the browser may have asked where to save) is not repeated until tomorrow. */
+export const shouldAutoBackup = (s: BackupSettings, now = new Date()) =>
+  isDue(s, now) && (!s.failedAt || new Date(s.failedAt).toDateString() !== now.toDateString());
 
 export async function backupContent(db: DaftarDB, s: BackupSettings) {
   const plain = JSON.stringify(await exportAll(db), null, s.key ? 0 : 2);
@@ -30,8 +33,8 @@ export async function runBackup(db: DaftarDB, save: (name: string, content: stri
     const counts = await Promise.all([db.bookmarks.count(), db.session_tabs.count(), db.later_items.count(), db.sessions.count(), db.folders.count()]);
     if (!counts.some(Boolean)) return false;
     await save(backupName(), await backupContent(db, s));
-    result = { last: Date.now(), error: null };
-  } catch (e) { result = { error: `Backup failed: ${(e as Error).message}` }; }
+    result = { last: Date.now(), error: null, failedAt: undefined };
+  } catch (e) { result = { error: `Backup failed: ${(e as Error).message}`, failedAt: Date.now() }; }
   // Read again: the settings may have changed while the file was being written.
   const now = await backupSettings(db);
   if (now) await db.meta.put({ key: 'backup', value: { ...now, ...result } });
