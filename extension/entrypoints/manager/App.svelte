@@ -11,6 +11,7 @@
   import ArchiveRestore from '@lucide/svelte/icons/archive-restore';
   import { openBackup } from '../../lib/backup-key';
   import { NEEDS_OK, type BackupSettings } from '../../lib/backup';
+  import { drive, signIn, SIGN_IN_AGAIN } from '../../lib/drive';
   import UserPlus from '@lucide/svelte/icons/user-plus';
   import { createInvite } from '../../lib/connect';
   import { disconnect, type SyncConfig } from '../../lib/sync';
@@ -99,13 +100,28 @@
   }
   async function importFile() {
     const file = picker.files?.[0]; if (!file) return;
+    await importText(await file.text());
+    picker.value = '';
+  }
+  /** The newest backup in Google Drive. Signing in needs a click, so this runs from a button. */
+  async function restoreFromDrive() {
     await attempt(async () => {
-      const data = JSON.parse(await file.text());
+      const d = drive((await signIn(false, backup?.account)).token);
+      const [newest] = await d.list();
+      if (!newest) throw new Error('There is no Daftar backup in this Google account');
+      await importText(await d.read(newest.id));
+    });
+  }
+  async function signInAgain() {
+    await attempt(async () => { await signIn(false, backup?.account); await browser.runtime.sendMessage({ type: 'backup' }); });
+  }
+  async function importText(text: string) {
+    await attempt(async () => {
+      const data = JSON.parse(text);
       const load = async (d: unknown) => { const n = await importAll(db, d); await forgetLost(); setTimeout(() => { notice = `${n} records imported`; }); };
       if (data?.format === 'daftar-encrypted') prompt('Password of this backup', 'Import', '', false, async v => load(await openBackup(data, v)), true);
       else await load(data);
     });
-    picker.value = '';
   }
   async function importBookmarks() {
     const permission = { permissions: ['bookmarks' as const] };
@@ -314,7 +330,7 @@
     {#each nodes as n (n.folder.id)}
       <button class="item" class:on={!query && view.id === n.folder.id} style:padding-inline-start="{10 + n.depth * 16}px" class:over={over === n.folder.id} draggable="true" ondragstart={() => { drag = { kind: 'folder', id: n.folder.id }; }} ondragend={() => { drag = null; over = null; }} ondragover={e => dragOver(e, n.folder.id)} ondragleave={() => { over = null; }} ondrop={e => drop(e, n.folder.id)} oncontextmenu={e => show(e, folderMenu(n))} onclick={() => open('folder', n.folder.id)}><FolderIcon size={15} /><span dir="auto">{n.folder.name}</span></button>
     {/each}
-    {#if backup?.error}<p class="sync">{backup.error}{#if backup.dir && backup.error === NEEDS_OK} <button class="allow" onclick={allowBackups}>Allow</button>{/if}</p>{/if}
+    {#if backup?.error}<p class="sync">{backup.error}{#if backup.dir && backup.error === NEEDS_OK} <button class="allow" onclick={allowBackups}>Allow</button>{/if}{#if backup.error.includes(SIGN_IN_AGAIN)} <button class="allow" onclick={signInAgain}>Sign in</button>{/if}</p>{/if}
     {#if sync}<p class="sync">{syncState?.error ?? (syncState ? `Synced with ${new URL(sync.url).host} as ${sync.device} at ${new Date(syncState.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Connecting')}</p>{/if}
     <button class="export" onclick={e => show(e, settings)}><Gear size={15} />Settings</button>
     <input bind:this={picker} type="file" accept=".json" hidden onchange={importFile} />
@@ -328,7 +344,7 @@
       <div class="lost" role="alert">
         <p><strong>Daftar's data is missing.</strong> The browser replaced Daftar's database with an empty one, which it does when it finds the database damaged, for example after a crash. On {new Date(lost.at).toLocaleString()} Daftar held {lost.records} records.</p>
         <p>{#if lastFile}Your latest backup is <code dir="ltr">{lastFile.path}</code>, from {new Date(lastFile.at).toLocaleString()}.{:else}Restore it from a backup file (Downloads/Daftar) or an exported JSON file.{/if} Then turn automatic backup on again in Settings.</p>
-        <footer><button onclick={forgetLost}>Dismiss</button><button class="main" onclick={() => picker.click()}>Restore from a file</button></footer>
+        <footer><button onclick={forgetLost}>Dismiss</button><button onclick={restoreFromDrive}>Restore from Google Drive</button><button class="main" onclick={() => picker.click()}>Restore from a file</button></footer>
       </div>
     {/if}
     <input bind:this={search} bind:value={query} oninput={() => { top = 0; }} type="search" dir="auto" placeholder="Search sessions, Later and bookmarks (Ctrl+K)" aria-label="Search" />
@@ -381,7 +397,7 @@
   </div>
 {/if}
 {#if invite && sync}<Invite code={invite} url={sync.url} close={() => { invite = ''; }} />{/if}
-{#if backingUp}<Backup {db} settings={backup} close={() => { backingUp = false; }} />{/if}
+{#if backingUp}<Backup {db} settings={backup} close={() => { backingUp = false; }} restoreDrive={() => { backingUp = false; void restoreFromDrive(); }} />{/if}
 {#if connecting}<Connect {db} close={text => { connecting = false; if (text) notice = text; }} />{/if}
 <dialog bind:this={dialog} onclose={() => { ask = null; }}>
   {#if ask}

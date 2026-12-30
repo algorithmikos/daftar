@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.9.6
+- Backup to your own Google Drive. Sign in with Google, and backups go to a hidden folder only Daftar can see, always encrypted, with nothing to answer each time. Each person sets it up once with their own free Google Cloud project; Daftar guides you through it. Restore from Google Drive straight from the warning shown when Daftar's data is lost.
+
 ## 0.9.5
 - The automatic backup now waits until you are using the browser, so Brave's "where to save" question never pops up while you are away, such as at midnight. Brave asks it unless "Ask where to save each file before downloading" is off; the backup screen now says so up front.
 - The question is no longer cancelled after a few seconds: you have time to answer it.

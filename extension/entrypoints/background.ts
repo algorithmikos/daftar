@@ -5,6 +5,7 @@ import { menuItems, runMenu } from '../lib/menus';
 import { b64, BACKUP_FILE, backupSettings, oldBackups, runBackup, saveToFolder, shouldAutoBackup } from '../lib/backup';
 import { config, syncOnce } from '../lib/sync';
 import { extensionNotes, watchDatabase } from '../lib/guard';
+import { drive, driveToken } from '../lib/drive';
 import { saveSessionTabs, tabsOf } from '../lib/store';
 import { ownedTabs, startSession, switchSession, windowHolding, type TabsApi } from '../lib/switch';
 
@@ -37,7 +38,8 @@ export default defineBackground(() => {
   })();
   const ASKS = 'the save was cancelled. It is tried again at the next backup, or press Back up now.';
   async function saveFile(filename: string, content: string) {
-    const dir = (await backupSettings(db))?.dir;
+    const { dir, to, account } = (await backupSettings(db)) ?? {};
+    if (to === 'drive') return drive(await driveToken(false, account)).save(filename.split('/').pop()!, content);
     if (dir) return saveToFolder(dir, filename.split('/').pop()!, content);
     if (!browser.downloads) throw new Error('Daftar may not save files. Turn automatic backup off and on again.');
     const url = 'data:application/json;base64,' + b64(new TextEncoder().encode(content));

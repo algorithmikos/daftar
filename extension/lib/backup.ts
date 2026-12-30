@@ -3,7 +3,8 @@ import { exportAll } from './store';
 import { recordCount } from './guard';
 
 /** dir: the folder chosen in Daftar, written to directly. Without it (set up before 0.9.5) backups go through the browser's downloads. */
-export interface BackupSettings { key?: CryptoKey; salt?: string; dir?: FileSystemDirectoryHandle; every?: 'day' | 'week'; last?: number; error?: string | null; failedAt?: number }
+/** to: where backups go, a file (the default) or Google Drive. */
+export interface BackupSettings { key?: CryptoKey; salt?: string; to?: 'file' | 'drive'; account?: string; dir?: FileSystemDirectoryHandle; every?: 'day' | 'week'; last?: number; error?: string | null; failedAt?: number }
 const text = new TextEncoder();
 export const b64 = (b: Uint8Array) => { let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return btoa(s); };
 export const unb64 = (s: string) => Uint8Array.from(atob(s), c => c.charCodeAt(0));
