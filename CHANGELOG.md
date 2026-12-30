@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.3
+- Fixed: the nightly backup no longer asks where to save and whether to replace a file. Each day's file is now named by its date (daftar-backup-2026-12-30.json), so there is never one in the way, and only the last 7 are kept.
+- New: if the browser ever replaces Daftar's database with an empty one (it does this when it finds the database damaged, for example after a crash), Daftar says so and offers to restore from your latest backup.
+- Daftar asks the browser to keep its storage persistent.
+- A wrong backup password now says so plainly, instead of "Wrong password, or the file is damaged".
+- The Settings menu is grouped into Sync, Backup and Browser.
+
 ## 0.9.2
 - Fixed: the automatic backup could ask endlessly where to save the file (on a new day or after starting the browser). A failed try is now remembered and not repeated until the next day, and a save the browser asks about is cancelled with a hint to turn off "Ask where to save each file".
 

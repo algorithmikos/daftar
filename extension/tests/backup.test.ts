@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { expect, test } from 'vitest';
-import { backupName, backupSettings, isDue, runBackup } from '../lib/backup';
+import { backupName, backupSettings, isDue, oldBackups, runBackup } from '../lib/backup';
 import { newBackupKey, openBackup } from '../lib/backup-key';
 import { importAll } from '../lib/cleanup';
 import { DaftarDB } from '../lib/db';
@@ -32,7 +32,10 @@ test('a failed save is reported, stays due, and there are only seven names', asy
   expect(isDue((await backupSettings(db))!)).toBe(true);
   await runBackup(db, async () => {});
   expect([(await backupSettings(db))!.error, isDue((await backupSettings(db))!)]).toEqual([null, false]);
-  expect(new Set(Array.from({ length: 60 }, (_, i) => backupName(new Date(2026, 0, i + 1)))).size).toBe(7);
+  expect(backupName(new Date(2026, 0, 5))).toBe('Daftar/daftar-backup-2026-01-05.json');
+  const files = Array.from({ length: 10 }, (_, i) => ({ id: i, filename: `/home/x/Downloads/${backupName(new Date(2026, 0, i + 1))}` }));
+  files.push({ id: 99, filename: '/home/x/Downloads/Daftar/daftar-backup-tuesday.json' }, { id: 98, filename: '/home/x/Downloads/other.json' });
+  expect(oldBackups(files)).toEqual([0, 1, 2]); // the three oldest days; files with other names are never touched
 });
 
 test('after a failed automatic backup, no retry happens until the next day', async () => {

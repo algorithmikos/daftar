@@ -42,6 +42,7 @@
   import Review from './Review.svelte';
   import { importAll, staleTabs, type Reviewed } from '../../lib/cleanup';
   import { importBrowser } from '../../lib/browser-bookmarks';
+  import type { Lost } from '../../lib/guard';
   import BookDown from '@lucide/svelte/icons/book-down';
   const db = new DaftarDB();
   let review = $state<string | null>(null), stale = $state<{ id: number; url: string; title: string; keep: boolean }[]>([]), picker: HTMLInputElement;
@@ -57,6 +58,18 @@
   let backup = $state.raw<BackupSettings | undefined>(), backingUp = $state(false);
   let connecting = $state(false), invite = $state('');
   let tabsReady = $state(false);
+  // Asks the browser never to clear Daftar's storage to free space. It cannot prevent damage from a crash: the banner below covers that.
+  void navigator.storage?.persist?.().catch(() => {});
+  let lost = $state<Lost | undefined>(), lastFile = $state<{ path: string; at: string } | undefined>();
+  async function readLost() {
+    lost = (await browser.storage.local.get('lost')).lost as Lost | undefined;
+    if (!lost || !await browser.permissions.contains({ permissions: ['downloads'] })) return;
+    const [d] = await browser.downloads.search({ filenameRegex: 'daftar-backup-[a-z0-9-]+\\.json$', exists: true, orderBy: ['-startTime'], limit: 1 });
+    lastFile = d ? { path: d.filename, at: d.endTime ?? d.startTime } : undefined;
+  }
+  void readLost();
+  browser.storage.onChanged.addListener((c, area) => { if (area === 'local' && 'lost' in c) void readLost(); });
+  const forgetLost = () => browser.storage.local.remove('lost');
   function readHash() {
     const id = location.hash.match(/^#end=(.+)$/)?.[1];
     if (id) { review = id; history.replaceState(null, '', location.pathname); }
@@ -84,7 +97,7 @@
     const file = picker.files?.[0]; if (!file) return;
     await attempt(async () => {
       const data = JSON.parse(await file.text());
-      const load = async (d: unknown) => { const n = await importAll(db, d); setTimeout(() => { notice = `${n} records imported`; }); };
+      const load = async (d: unknown) => { const n = await importAll(db, d); await forgetLost(); setTimeout(() => { notice = `${n} records imported`; }); };
       if (data?.format === 'daftar-encrypted') prompt('Password of this backup', 'Import', '', false, async v => load(await openBackup(data, v)), true);
       else await load(data);
     });
@@ -205,7 +218,7 @@
     Object.assign(document.createElement('a'), { href: url, download: `daftar-${new Date().toISOString().slice(0, 10)}.json` }).click();
     setTimeout(() => URL.revokeObjectURL(url), 5000);
   }
-  interface Item { icon: Component<any>; label: string; run: () => unknown }
+  interface Item { icon: Component<any>; label: string; run: () => unknown; section?: string }
   let menu = $state<{ x: number; y: number; items: Item[] } | null>(null), from: HTMLElement | null = null;
   let picking: Session | null = null, colour: HTMLInputElement, drag = $state<{ kind: 'bookmark' | 'folder'; id: string } | null>(null), over = $state<string | null>(null);
   function show(e: MouseEvent, items: Item[]) {
@@ -213,12 +226,12 @@
     from = document.activeElement as HTMLElement;
     const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const [x, y] = e.type === 'contextmenu' && e.clientX ? [e.clientX, e.clientY] : [box.left, box.bottom + 4];
-    menu = { x: Math.min(x, innerWidth - 230), y: Math.max(8, Math.min(y, innerHeight - items.length * 32 - 20)), items };
+    menu = { x: Math.min(x, innerWidth - 230), y: Math.max(8, Math.min(y, innerHeight - items.length * 32 - new Set(items.map(i => i.section)).size * 26 - 20)), items };
   }
   const hide = () => { menu = null; from?.focus(); };
-  const first1 = (n: HTMLElement) => { (n.firstElementChild as HTMLElement | null)?.focus(); };
+  const first1 = (n: HTMLElement) => { n.querySelector('button')?.focus(); };
   function menuKeys(e: KeyboardEvent) {
-    const all = [...(e.currentTarget as HTMLElement).children] as HTMLElement[], i = all.indexOf(document.activeElement as HTMLElement);
+    const all = [...(e.currentTarget as HTMLElement).querySelectorAll('button')] as HTMLElement[], i = all.indexOf(document.activeElement as HTMLElement);
     if (e.key === 'ArrowDown') all[(i + 1) % all.length]!.focus();
     else if (e.key === 'ArrowUp') all[(i - 1 + all.length) % all.length]!.focus();
     else if (e.key === 'Escape' || e.key === 'Tab') hide();
@@ -249,9 +262,17 @@
     { icon: BookmarkIcon, label: 'Move to bookmarks', run: () => laterToBookmark(r) },
   ] : [{ icon: BookmarkIcon, label: 'Bookmark', run: () => attempt(() => s.saveBookmark(db, { url: r.url, title: r.title, folder_id: sessions.find(x => x.id === r.session_id)?.default_folder_id ?? null }), 'Bookmark saved') }];
   const settings = $derived<Item[]>([
-    ...(sync?.owner ? [{ icon: UserPlus, label: 'Create invite code', run: () => attempt(async () => { invite = await createInvite(sync!); }) }] : []),
-    ...(sync ? [{ icon: Copy, label: 'Copy sync ID', run: () => attempt(() => navigator.clipboard.writeText(sync!.id), 'Sync ID copied') }, { icon: Refresh, label: 'Sync now', run: () => browser.runtime.sendMessage({ type: 'sync' }) }, { icon: Unplug, label: 'Stop syncing', run: () => disconnect(db) }] : [{ icon: Server, label: 'Connect to server', run: () => { connecting = true; } }]),
-    { icon: Pin, label: 'Sites to keep open', run: keepOpen }, { icon: ArchiveRestore, label: 'Automatic backup', run: () => { backingUp = true; } }, { icon: BookDown, label: 'Import bookmarks', run: importBookmarks }, { icon: Download, label: 'Import JSON', run: () => picker.click() }, { icon: Upload, label: 'Export as JSON', run: exportJson },
+    ...(sync ? [
+      { section: 'Sync', icon: Refresh, label: 'Sync now', run: () => browser.runtime.sendMessage({ type: 'sync' }) },
+      { section: 'Sync', icon: Copy, label: 'Copy sync ID', run: () => attempt(() => navigator.clipboard.writeText(sync!.id), 'Sync ID copied') },
+      ...(sync.owner ? [{ section: 'Sync', icon: UserPlus, label: 'Create invite code', run: () => attempt(async () => { invite = await createInvite(sync!); }) }] : []),
+      { section: 'Sync', icon: Unplug, label: 'Stop syncing', run: () => disconnect(db) },
+    ] : [{ section: 'Sync', icon: Server, label: 'Connect to server', run: () => { connecting = true; } }]),
+    { section: 'Backup', icon: ArchiveRestore, label: 'Automatic backup', run: () => { backingUp = true; } },
+    { section: 'Backup', icon: Upload, label: 'Export as JSON', run: exportJson },
+    { section: 'Backup', icon: Download, label: 'Restore from JSON', run: () => picker.click() },
+    { section: 'Browser', icon: BookDown, label: 'Import browser bookmarks', run: importBookmarks },
+    { section: 'Browser', icon: Pin, label: 'Sites to keep open', run: keepOpen },
   ]);
   function drop(e: DragEvent, target: string | null) {
     e.preventDefault(); over = null;
@@ -299,6 +320,13 @@
     {#if review && tabsReady && sessions.some(x => x.id === review)}
       {#key review}<Review name={sessions.find(x => x.id === review)!.name} tabs={tabs.filter(t => t.session_id === review).sort((a, b) => a.position - b.position)} finish={finishReview} cancel={() => { review = null; }} />{/key}
     {:else}
+    {#if lost}
+      <div class="lost" role="alert">
+        <p><strong>Daftar's data is missing.</strong> The browser replaced Daftar's database with an empty one, which it does when it finds the database damaged, for example after a crash. On {new Date(lost.at).toLocaleString()} Daftar held {lost.records} records.</p>
+        <p>{#if lastFile}Your latest backup is <code dir="ltr">{lastFile.path}</code>, from {new Date(lastFile.at).toLocaleString()}.{:else}Restore it from a backup file (Downloads/Daftar) or an exported JSON file.{/if} Then turn automatic backup on again in Settings.</p>
+        <footer><button onclick={forgetLost}>Dismiss</button><button class="main" onclick={() => picker.click()}>Restore from a file</button></footer>
+      </div>
+    {/if}
     <input bind:this={search} bind:value={query} oninput={() => { top = 0; }} type="search" dir="auto" placeholder="Search sessions, Later and bookmarks (Ctrl+K)" aria-label="Search" />
     <header>
       <h1 dir="auto">{heading}</h1>
@@ -345,7 +373,7 @@
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="shade" onclick={hide} oncontextmenu={e => { e.preventDefault(); hide(); }}></div>
   <div class="menu" role="menu" tabindex="-1" use:first1 onkeydown={menuKeys} style:left="{menu.x}px" style:top="{menu.y}px">
-    {#each menu.items as m}{@const Icon = m.icon}<button role="menuitem" onclick={() => { hide(); void m.run(); }}><Icon size={15} />{m.label}</button>{/each}
+    {#each menu.items as m, i}{@const Icon = m.icon}{#if m.section && m.section !== menu.items[i - 1]?.section}<h3>{m.section}</h3>{/if}<button role="menuitem" onclick={() => { hide(); void m.run(); }}><Icon size={15} />{m.label}</button>{/each}
   </div>
 {/if}
 {#if invite && sync}<Invite code={invite} url={sync.url} close={() => { invite = ''; }} />{/if}
@@ -380,6 +408,7 @@
   .offer { text-align: start; background: var(--tint); padding: 10px 12px; margin-bottom: 8px; border-radius: 8px; }
   .shade { position: fixed; inset: 0; z-index: 2; }
   .menu { position: fixed; z-index: 3; width: 220px; padding: 5px; display: grid; background: var(--sheet); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 36px rgb(20 30 50 / .24); animation: pop 120ms ease-out; }
+  .menu h3 { margin: 6px 10px 2px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--slate); } .menu h3:not(:first-child) { border-top: 1px solid var(--line); margin-top: 5px; padding-top: 8px; }
   .menu button { text-align: start; } .menu button:focus { background: var(--pick); outline: none; }
   main { background: var(--sheet); margin: 8px; margin-inline-start: 0; border-radius: 12px; padding: 16px 20px 0; display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; }
   main > input { background: var(--bg); border-color: transparent; padding: 10px 14px; }
@@ -394,6 +423,8 @@
   a { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 12px; padding-inline: 10px; color: inherit; text-decoration: none; }
   a span { flex: 1; text-align: left; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .list p { color: var(--slate); padding: 24px 10px; font-size: 15px; }
+  .lost { border: 1px solid light-dark(#e3b4aa, #7a3a30); background: light-dark(#fdf1ee, #2c1a17); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; display: grid; gap: 6px; }
+  .lost p { margin: 0; } .lost code { word-break: break-all; } .lost footer { display: flex; justify-content: flex-end; gap: 6px; }
   .notice { min-height: 36px; display: flex; align-items: center; gap: 8px; color: var(--slate); }
   dialog { border: 1px solid var(--line); border-radius: 14px; padding: 20px; width: 400px; background: var(--sheet); color: var(--ink); box-shadow: 0 24px 60px rgb(20 30 50 / .28); }
   dialog[open] { animation: pop 140ms ease-out; }

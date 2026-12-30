@@ -1,15 +1,26 @@
 import type { DaftarDB } from './db';
 import { exportAll } from './store';
+import { recordCount } from './guard';
 
 export interface BackupSettings { key?: CryptoKey; salt?: string; last?: number; error?: string | null; failedAt?: number }
-const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 const text = new TextEncoder();
 export const b64 = (b: Uint8Array) => { let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return btoa(s); };
 export const unb64 = (s: string) => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 
 export const backupSettings = async (db: DaftarDB) => (await db.meta.get('backup'))?.value as BackupSettings | undefined;
-/** One file per weekday, so there are never more than seven. */
-export const backupName = (now = new Date()) => `Daftar/daftar-backup-${DAYS[now.getDay()]}.json`;
+const day = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+/**
+ * One file per day, named by its date. A new name each day means the browser never finds a file
+ * in the way: overwriting one made it ask where to save and whether to replace it.
+ */
+export const backupName = (now = new Date()) => `Daftar/daftar-backup-${day(now)}.json`;
+export const BACKUP_FILE = /daftar-backup-(\d{4}-\d{2}-\d{2})\.json$/;
+export const KEEP_DAYS = 7;
+/** Saved files to delete: those of the newest KEEP_DAYS days stay. */
+export function oldBackups(files: { id: number; filename: string }[]) {
+  const dates = [...new Set(files.map(f => f.filename.match(BACKUP_FILE)?.[1]).filter(Boolean))].sort().reverse().slice(0, KEEP_DAYS);
+  return files.filter(f => { const d = f.filename.match(BACKUP_FILE)?.[1]; return d && !dates.includes(d); }).map(f => f.id);
+}
 export const isDue = (s: BackupSettings, now = new Date()) => !s.last || new Date(s.last).toDateString() !== now.toDateString();
 /** Automatic backups try once a day: a failed try (the browser may have asked where to save) is not repeated until tomorrow. */
 export const shouldAutoBackup = (s: BackupSettings, now = new Date()) =>
@@ -30,8 +41,7 @@ export async function runBackup(db: DaftarDB, save: (name: string, content: stri
   let result: Partial<BackupSettings>;
   try {
     // An empty Daftar must never replace a good backup.
-    const counts = await Promise.all([db.bookmarks.count(), db.session_tabs.count(), db.later_items.count(), db.sessions.count(), db.folders.count()]);
-    if (!counts.some(Boolean)) return false;
+    if (!await recordCount(db)) return false;
     await save(backupName(), await backupContent(db, s));
     result = { last: Date.now(), error: null, failedAt: undefined };
   } catch (e) { result = { error: `Backup failed: ${(e as Error).message}`, failedAt: Date.now() }; }

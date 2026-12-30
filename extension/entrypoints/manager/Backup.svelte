@@ -22,12 +22,12 @@
 <dialog use:show onclose={close}>
   <h2>Automatic backup</h2>
   {#if settings}
-    <p>Saved once a day in <strong>Downloads/Daftar</strong>, {settings.key ? 'encrypted with your password' : 'as readable text'}. There is one file per weekday, and each replaces last week's.</p>
+    <p>Saved once a day in <strong>Downloads/Daftar</strong>, {settings.key ? 'encrypted with your password' : 'as readable text'}. There is one file per day, named by its date, and only the last 7 are kept.</p>
     <p role="status">{settings.error ?? (settings.last ? `Last backup: ${new Date(settings.last).toLocaleString()}` : 'No backup yet')}</p>
     <footer><button onclick={() => db.meta.delete('backup')}>Turn off</button><button disabled={busy} onclick={async () => { busy = true; await now(); busy = false; }}>Back up now</button><button class="main" onclick={close}>Done</button></footer>
   {:else}
     <form onsubmit={turnOn}>
-      <p>Saves everything once a day in Downloads/Daftar, so it survives if Daftar is removed. There is one file per weekday, and each replaces last week's.</p>
+      <p>Saves everything once a day in Downloads/Daftar, so it survives if Daftar is removed. There is one file per day, named by its date, and only the last 7 are kept.</p>
       <label>Password (optional)<input type={visible ? 'text' : 'password'} bind:value={password} minlength="12" autocomplete="off" spellcheck="false" /></label>
       {#if password}<label>Password again<input type={visible ? 'text' : 'password'} bind:value={again} autocomplete="off" spellcheck="false" required /></label>
         <label class="row"><input type="checkbox" bind:checked={visible} />Show password</label>

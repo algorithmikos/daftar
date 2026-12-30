@@ -16,5 +16,5 @@ export async function openBackup(file: any, password: string) {
   const key = await keyFor(password, unb64(file.salt));
   try {
     return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(file.iv) }, key, unb64(file.data))));
-  } catch { throw new Error('Wrong password, or the file is damaged. Nothing was imported.'); }
+  } catch { throw new Error('Wrong password, most likely: check Caps Lock and the keyboard language. (A damaged file gives the same answer, but that is rare.) Nothing was imported.'); }
 }

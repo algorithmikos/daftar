@@ -2,8 +2,9 @@ import type { Browser } from 'wxt/browser';
 import { DaftarDB } from '../lib/db';
 import { endSession, sweep } from '../lib/cleanup';
 import { menuItems, runMenu } from '../lib/menus';
-import { b64, backupSettings, runBackup, shouldAutoBackup } from '../lib/backup';
+import { b64, BACKUP_FILE, backupSettings, oldBackups, runBackup, shouldAutoBackup } from '../lib/backup';
 import { config, syncOnce } from '../lib/sync';
+import { extensionNotes, watchDatabase } from '../lib/guard';
 import { saveSessionTabs, tabsOf } from '../lib/store';
 import { ownedTabs, startSession, switchSession, windowHolding, type TabsApi } from '../lib/switch';
 
@@ -38,12 +39,19 @@ export default defineBackground(() => {
   async function saveFile(filename: string, content: string) {
     if (!browser.downloads) throw new Error('Daftar may not save files. Turn automatic backup off and on again.');
     const url = 'data:application/json;base64,' + b64(new TextEncoder().encode(content));
-    const id = await browser.downloads.download({ url, filename, conflictAction: 'overwrite', saveAs: false });
+    const saved = await browser.downloads.search({ filenameRegex: BACKUP_FILE.source, exists: true });
+    // A second backup on the same day replaces the first: it is deleted first, so there is never a file to overwrite.
+    for (const d of saved.filter(d => d.filename.endsWith(filename.split('/').pop()!))) await browser.downloads.removeFile(d.id).catch(() => {});
+    const id = await browser.downloads.download({ url, filename, conflictAction: 'uniquify', saveAs: false });
     // Never leave a download behind: an abandoned one can sit in a "Save as" dialog and pile up.
     const stop = () => browser.downloads.cancel(id).catch(() => {});
     for (let i = 0; i < 60; i++) {
       const [d] = await browser.downloads.search({ id });
-      if (d?.state === 'complete') return;
+      if (d?.state === 'complete') {
+        // Only files Daftar saved are deleted, and only once today's is complete.
+        for (const old of oldBackups(saved)) await browser.downloads.removeFile(old).catch(() => {});
+        return;
+      }
       if (d?.state === 'interrupted') throw new Error(d.error === 'USER_CANCELED' ? ASKS : `the file could not be saved (${d.error ?? 'unknown reason'})`);
       // No file name after a few seconds means the browser is asking the user where to save.
       if (i >= 6 && d?.state === 'in_progress' && !d.filename) { await stop(); throw new Error(ASKS); }
@@ -62,8 +70,10 @@ export default defineBackground(() => {
   }
   let soon: ReturnType<typeof setTimeout> | undefined;
   const syncSoon = () => { clearTimeout(soon); soon = setTimeout(() => void syncNow(), 2000); };
+  const watch = () => watchDatabase(db, extensionNotes).catch(e => console.error('Database check failed', e));
+  void watch();
   void browser.alarms.create('sync', { periodInMinutes: 1 });
-  browser.alarms.onAlarm.addListener(a => { if (a.name === 'sync') { void syncNow(); void backupIfDue(); } });
+  browser.alarms.onAlarm.addListener(a => { if (a.name === 'sync') { void syncNow(); void backupIfDue(); void watch(); } });
 
   const rebuildMenus = () => run(async () => {
     const items = await menuItems(db);
