@@ -68,8 +68,12 @@ export async function importAll(db: DaftarDB, data: any) {
       || (t === 'bookmarks' && !Array.isArray(r.tags)) || (t === 'later_items' && !Number.isFinite(r.expires_at)))
       throw new Error(`The file has a damaged record in ${t}. Nothing was imported.`);
   }
-  return db.transaction('rw', TABLES.map(t => db[t]), async () => {
+  return db.transaction('rw', [...TABLES.map(t => db[t]), db.meta], async () => {
     let count = 0;
+    // Remembered so Connect can fill in the server and sync ID. Only when not connected now.
+    const server = data.server;
+    if (typeof server?.url === 'string' && /^[0-9a-f]{32}$/.test(server.id) && typeof server.device === 'string' && !await db.meta.get('sync'))
+      await db.meta.put({ key: 'server_hint', value: { url: server.url, id: server.id, device: server.device } });
     for (const t of TABLES) for (const r of data[t] ?? []) {
       const old = await (db[t] as any).get(r.id);
       if (old && old.updated_at >= r.updated_at) continue;

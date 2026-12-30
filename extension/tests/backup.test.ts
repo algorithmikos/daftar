@@ -44,3 +44,17 @@ test('after a failed automatic backup, no retry happens until the next day', asy
   const s = { last: new Date(2026, 11, 3).getTime(), failedAt: day.getTime() };
   expect([shouldAutoBackup(s, later), shouldAutoBackup(s, next), shouldAutoBackup({ last: s.last }, later)]).toEqual([false, true, true]);
 });
+
+test('a backup remembers the server and sync ID, never the keys, and a restore offers them to Connect', async () => {
+  const db = new DaftarDB('b9');
+  await s.createFolder(db, 'x');
+  await db.meta.put({ key: 'sync', value: { url: 'https://d.example', id: 'a'.repeat(32), device: 'PC', auth: 'SECRET', enc: 'SECRET' } });
+  const file = await s.exportAll(db);
+  expect(file.server).toEqual({ url: 'https://d.example', id: 'a'.repeat(32), device: 'PC' });
+  expect(JSON.stringify(file)).not.toContain('SECRET');
+  const other = new DaftarDB('b10');
+  await importAll(other, JSON.parse(JSON.stringify(file)));
+  expect((await other.meta.get('server_hint'))?.value).toEqual(file.server);
+  await importAll(db, JSON.parse(JSON.stringify(file))); // already connected: nothing to offer
+  expect(await db.meta.get('server_hint')).toBeUndefined();
+});

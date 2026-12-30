@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.9.4
+- Backups and exports now remember your server address, sync ID and device name (never the password or keys). After a restore, Connect to server fills them in, so you only type your sync password.
+
 ## 0.9.3
 - Fixed: the nightly backup no longer asks where to save and whether to replace a file. Each day's file is now named by its date (daftar-backup-2026-12-30.json), so there is never one in the way, and only the last 7 are kept.
 - New: if the browser ever replaces Daftar's database with an empty one (it does this when it finds the database damaged, for example after a crash), Daftar says so and offers to restore from your latest backup.

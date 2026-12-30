@@ -9,6 +9,11 @@
   let mode = $state<'create' | 'join'>('create'), url = $state(''), id = $state(''), invite = $state(''), device = $state('');
   let password = $state(''), again = $state(''), visible = $state(false), busy = $state(false), error = $state(''), made = $state(''), copied = $state(false);
   const show = (n: HTMLDialogElement) => n.showModal();
+  // Filled in from a restored backup, which remembers the server but never the password.
+  $effect(() => { void db.meta.get('server_hint').then(r => {
+    const h = r?.value as { url: string; id: string; device: string } | undefined;
+    if (h && !url && !id) { mode = 'join'; url = h.url; id = h.id; device = h.device; }
+  }); });
   async function submit(e: SubmitEvent) {
     e.preventDefault(); busy = true; error = '';
     try {
@@ -18,6 +23,7 @@
       if (mode === 'create' && again !== password) throw new Error('The passwords do not match');
       const c = await (mode === 'create' ? createLibrary(url, invite, password, device) : joinLibrary(url, id, password, device));
       await connect(db, c);
+      await db.meta.delete('server_hint');
       void browser.runtime.sendMessage({ type: 'sync' });
       if (mode === 'join') return close('Connected');
       password = again = ''; made = c.id;

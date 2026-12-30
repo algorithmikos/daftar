@@ -82,9 +82,16 @@ export async function saveSessionTabs(db: DaftarDB, session_id: string, tabs: { 
   });
 }
 
+export interface ServerHint { url: string; id: string; device: string }
+async function serverOf(db: DaftarDB): Promise<ServerHint | undefined> {
+  const c = (await db.meta.get('sync'))?.value as ServerHint | undefined;
+  return c ? { url: c.url, id: c.id, device: c.device } : undefined;
+}
 export async function exportAll(db: DaftarDB) {
-  return db.transaction('r', [db.folders, db.bookmarks, db.sessions, db.session_tabs, db.later_items], async () => ({
+  return db.transaction('r', [db.folders, db.bookmarks, db.sessions, db.session_tabs, db.later_items, db.meta], async () => ({
     format: 'daftar', version: 1, exported_at: new Date().toISOString(),
+    // Where to reconnect after a restore. Never the keys: the sync password is still needed.
+    server: await serverOf(db),
     folders: await db.folders.toArray(), bookmarks: await db.bookmarks.toArray(),
     sessions: await db.sessions.toArray(), session_tabs: await db.session_tabs.toArray(), later_items: await db.later_items.toArray(),
   }));
