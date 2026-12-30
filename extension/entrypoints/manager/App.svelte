@@ -10,7 +10,7 @@
   import Backup from './Backup.svelte';
   import ArchiveRestore from '@lucide/svelte/icons/archive-restore';
   import { openBackup } from '../../lib/backup-key';
-  import type { BackupSettings } from '../../lib/backup';
+  import { NEEDS_OK, type BackupSettings } from '../../lib/backup';
   import UserPlus from '@lucide/svelte/icons/user-plus';
   import { createInvite } from '../../lib/connect';
   import { disconnect, type SyncConfig } from '../../lib/sync';
@@ -70,6 +70,10 @@
   void readLost();
   browser.storage.onChanged.addListener((c, area) => { if (area === 'local' && 'lost' in c) void readLost(); });
   const forgetLost = () => browser.storage.local.remove('lost');
+  // The browser may ask again after a restart. Asking needs a click, so it happens here and not in the background.
+  async function allowBackups() {
+    if (await backup?.dir?.requestPermission({ mode: 'readwrite' }) === 'granted') await browser.runtime.sendMessage({ type: 'backup' });
+  }
   function readHash() {
     const id = location.hash.match(/^#end=(.+)$/)?.[1];
     if (id) { review = id; history.replaceState(null, '', location.pathname); }
@@ -310,7 +314,7 @@
     {#each nodes as n (n.folder.id)}
       <button class="item" class:on={!query && view.id === n.folder.id} style:padding-inline-start="{10 + n.depth * 16}px" class:over={over === n.folder.id} draggable="true" ondragstart={() => { drag = { kind: 'folder', id: n.folder.id }; }} ondragend={() => { drag = null; over = null; }} ondragover={e => dragOver(e, n.folder.id)} ondragleave={() => { over = null; }} ondrop={e => drop(e, n.folder.id)} oncontextmenu={e => show(e, folderMenu(n))} onclick={() => open('folder', n.folder.id)}><FolderIcon size={15} /><span dir="auto">{n.folder.name}</span></button>
     {/each}
-    {#if backup?.error}<p class="sync">{backup.error}</p>{/if}
+    {#if backup?.error}<p class="sync">{backup.error}{#if backup.dir && backup.error === NEEDS_OK} <button class="allow" onclick={allowBackups}>Allow</button>{/if}</p>{/if}
     {#if sync}<p class="sync">{syncState?.error ?? (syncState ? `Synced with ${new URL(sync.url).host} as ${sync.device} at ${new Date(syncState.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Connecting')}</p>{/if}
     <button class="export" onclick={e => show(e, settings)}><Gear size={15} />Settings</button>
     <input bind:this={picker} type="file" accept=".json" hidden onchange={importFile} />
@@ -425,6 +429,7 @@
   .list p { color: var(--slate); padding: 24px 10px; font-size: 15px; }
   .lost { border: 1px solid light-dark(#e3b4aa, #7a3a30); background: light-dark(#fdf1ee, #2c1a17); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; display: grid; gap: 6px; }
   .lost p { margin: 0; } .lost code { word-break: break-all; } .lost footer { display: flex; justify-content: flex-end; gap: 6px; }
+  .sync .allow { display: inline-flex; padding: 1px 8px; margin-inline-start: 4px; }
   .notice { min-height: 36px; display: flex; align-items: center; gap: 8px; color: var(--slate); }
   dialog { border: 1px solid var(--line); border-radius: 14px; padding: 20px; width: 400px; background: var(--sheet); color: var(--ink); box-shadow: 0 24px 60px rgb(20 30 50 / .28); }
   dialog[open] { animation: pop 140ms ease-out; }

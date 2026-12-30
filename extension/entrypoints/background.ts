@@ -2,7 +2,7 @@ import type { Browser } from 'wxt/browser';
 import { DaftarDB } from '../lib/db';
 import { endSession, sweep } from '../lib/cleanup';
 import { menuItems, runMenu } from '../lib/menus';
-import { b64, BACKUP_FILE, backupSettings, oldBackups, runBackup, shouldAutoBackup } from '../lib/backup';
+import { b64, BACKUP_FILE, backupSettings, oldBackups, runBackup, saveToFolder, shouldAutoBackup } from '../lib/backup';
 import { config, syncOnce } from '../lib/sync';
 import { extensionNotes, watchDatabase } from '../lib/guard';
 import { saveSessionTabs, tabsOf } from '../lib/store';
@@ -35,8 +35,10 @@ export default defineBackground(() => {
     } catch (e: any) { await db.meta.put({ key: 'sync_status', value: { at: Date.now(), error: String(e?.message ?? e) } }); }
     finally { syncing = null; }
   })();
-  const ASKS = 'the browser asked where to save the file. Turn off "Ask where to save each file before downloading" in the browser\'s Downloads settings, then press Back up now.';
+  const ASKS = 'the save was cancelled. It is tried again at the next backup, or press Back up now.';
   async function saveFile(filename: string, content: string) {
+    const dir = (await backupSettings(db))?.dir;
+    if (dir) return saveToFolder(dir, filename.split('/').pop()!, content);
     if (!browser.downloads) throw new Error('Daftar may not save files. Turn automatic backup off and on again.');
     const url = 'data:application/json;base64,' + b64(new TextEncoder().encode(content));
     const saved = await browser.downloads.search({ filenameRegex: BACKUP_FILE.source, exists: true });
@@ -45,7 +47,8 @@ export default defineBackground(() => {
     const id = await browser.downloads.download({ url, filename, conflictAction: 'uniquify', saveAs: false });
     // Never leave a download behind: an abandoned one can sit in a "Save as" dialog and pile up.
     const stop = () => browser.downloads.cancel(id).catch(() => {});
-    for (let i = 0; i < 60; i++) {
+    // Up to 10 minutes: the browser may be asking where to save, and the user needs time to answer.
+    for (let i = 0; i < 1200; i++) {
       const [d] = await browser.downloads.search({ id });
       if (d?.state === 'complete') {
         // Only files Daftar saved are deleted, and only once today's is complete.
@@ -53,8 +56,6 @@ export default defineBackground(() => {
         return;
       }
       if (d?.state === 'interrupted') throw new Error(d.error === 'USER_CANCELED' ? ASKS : `the file could not be saved (${d.error ?? 'unknown reason'})`);
-      // No file name after a few seconds means the browser is asking the user where to save.
-      if (i >= 6 && d?.state === 'in_progress' && !d.filename) { await stop(); throw new Error(ASKS); }
       await new Promise(r => setTimeout(r, 500));
     }
     await stop();
@@ -66,7 +67,10 @@ export default defineBackground(() => {
   // The failure is stored, not kept in memory, so a waking worker never retries (and prompts) again.
   async function backupIfDue() {
     const s = await backupSettings(db);
-    if (s && shouldAutoBackup(s)) await backupNow();
+    // Only while someone is using the browser: the browser may ask where to save, and that question must not wait for a person who is away.
+    if (!s || !shouldAutoBackup(s) || await browser.idle.queryState(120) !== 'active') return;
+    if (!(await browser.windows.getAll({ windowTypes: ['normal'] })).some(w => w.focused)) return;
+    await backupNow();
   }
   let soon: ReturnType<typeof setTimeout> | undefined;
   const syncSoon = () => { clearTimeout(soon); soon = setTimeout(() => void syncNow(), 2000); };

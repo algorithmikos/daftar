@@ -10,7 +10,7 @@ export default defineConfig({
     description: 'Sessions, bookmarks and Later',
     // Argon2id runs as WebAssembly that ships inside the extension.
     content_security_policy: { extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'" },
-    permissions: ['tabs', 'storage', 'unlimitedStorage', 'favicon', 'contextMenus', 'alarms'],
+    permissions: ['tabs', 'storage', 'unlimitedStorage', 'favicon', 'contextMenus', 'alarms', 'idle'],
     // Asked for only when you turn on automatic backup or import the browser's bookmarks.
     optional_permissions: ['downloads', 'bookmarks'],
     // Asked for only when you connect, and only for your own server's address.

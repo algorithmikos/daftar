@@ -45,6 +45,13 @@ test('after a failed automatic backup, no retry happens until the next day', asy
   expect([shouldAutoBackup(s, later), shouldAutoBackup(s, next), shouldAutoBackup({ last: s.last }, later)]).toEqual([false, true, true]);
 });
 
+test('a weekly backup is due again 7 calendar days later', () => {
+  const last = new Date(2026, 11, 3, 23, 50).getTime();
+  expect(isDue({ last, every: 'week' }, new Date(2026, 11, 9, 23))).toBe(false);
+  expect(isDue({ last, every: 'week' }, new Date(2026, 11, 10, 0, 5))).toBe(true);
+  expect(isDue({ last }, new Date(2026, 11, 4, 0, 5))).toBe(true);
+});
+
 test('a backup remembers the server and sync ID, never the keys, and a restore offers them to Connect', async () => {
   const db = new DaftarDB('b9');
   await s.createFolder(db, 'x');
@@ -57,4 +64,23 @@ test('a backup remembers the server and sync ID, never the keys, and a restore o
   expect((await other.meta.get('server_hint'))?.value).toEqual(file.server);
   await importAll(db, JSON.parse(JSON.stringify(file))); // already connected: nothing to offer
   expect(await db.meta.get('server_hint')).toBeUndefined();
+});
+
+test('backups are written into the chosen folder, which keeps 7 days and nothing else is touched', async () => {
+  const { saveToFolder, NEEDS_OK } = await import('../lib/backup');
+  const files = new Map<string, string>([['notes.txt', 'mine'], ['daftar-backup-monday.json', 'old style']]);
+  for (let d = 1; d <= 8; d++) files.set(`daftar-backup-2026-01-0${d}.json`, 'x');
+  let permission: PermissionState = 'granted';
+  const dir: any = {
+    queryPermission: async () => permission,
+    getFileHandle: async (n: string) => ({ createWritable: async () => { let c = ''; return { write: async (x: string) => { c += x; }, close: async () => { files.set(n, c); } }; } }),
+    keys: async function* () { yield* [...files.keys()]; },
+    removeEntry: async (n: string) => { files.delete(n); },
+  };
+  await saveToFolder(dir, 'daftar-backup-2026-01-09.json', 'today');
+  expect(files.get('daftar-backup-2026-01-09.json')).toBe('today');
+  expect([...files.keys()].filter(n => /\d{4}-/.test(n)).sort()[0]).toBe('daftar-backup-2026-01-03.json');
+  expect(files.has('notes.txt') && files.has('daftar-backup-monday.json')).toBe(true);
+  permission = 'prompt';
+  await expect(saveToFolder(dir, 'daftar-backup-2026-01-10.json', 'x')).rejects.toThrow(NEEDS_OK);
 });

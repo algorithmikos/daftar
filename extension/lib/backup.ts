@@ -2,7 +2,8 @@ import type { DaftarDB } from './db';
 import { exportAll } from './store';
 import { recordCount } from './guard';
 
-export interface BackupSettings { key?: CryptoKey; salt?: string; last?: number; error?: string | null; failedAt?: number }
+/** dir: the folder chosen in Daftar, written to directly. Without it (set up before 0.9.5) backups go through the browser's downloads. */
+export interface BackupSettings { key?: CryptoKey; salt?: string; dir?: FileSystemDirectoryHandle; every?: 'day' | 'week'; last?: number; error?: string | null; failedAt?: number }
 const text = new TextEncoder();
 export const b64 = (b: Uint8Array) => { let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return btoa(s); };
 export const unb64 = (s: string) => Uint8Array.from(atob(s), c => c.charCodeAt(0));
@@ -21,7 +22,9 @@ export function oldBackups(files: { id: number; filename: string }[]) {
   const dates = [...new Set(files.map(f => f.filename.match(BACKUP_FILE)?.[1]).filter(Boolean))].sort().reverse().slice(0, KEEP_DAYS);
   return files.filter(f => { const d = f.filename.match(BACKUP_FILE)?.[1]; return d && !dates.includes(d); }).map(f => f.id);
 }
-export const isDue = (s: BackupSettings, now = new Date()) => !s.last || new Date(s.last).toDateString() !== now.toDateString();
+const dayNumber = (d: Date) => Math.round(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 86_400_000);
+/** Counted in calendar days, so a daily backup is due again after midnight and a weekly one on the same weekday. */
+export const isDue = (s: BackupSettings, now = new Date()) => !s.last || dayNumber(now) - dayNumber(new Date(s.last)) >= (s.every === 'week' ? 7 : 1);
 /** Automatic backups try once a day: a failed try (the browser may have asked where to save) is not repeated until tomorrow. */
 export const shouldAutoBackup = (s: BackupSettings, now = new Date()) =>
   isDue(s, now) && (!s.failedAt || new Date(s.failedAt).toDateString() !== now.toDateString());
@@ -49,4 +52,25 @@ export async function runBackup(db: DaftarDB, save: (name: string, content: stri
   const now = await backupSettings(db);
   if (now) await db.meta.put({ key: 'backup', value: { ...now, ...result } });
   return !result.error;
+}
+
+export const NEEDS_OK = 'Daftar needs your OK to keep saving backups in the folder you chose. Press Allow.';
+/** Writes straight into the chosen folder, so the browser's "Ask where to save" setting never applies. */
+export async function saveToFolder(dir: FileSystemDirectoryHandle, name: string, content: string) {
+  if (await dir.queryPermission({ mode: 'readwrite' }) !== 'granted') throw new Error(NEEDS_OK);
+  const file = await dir.getFileHandle(name, { create: true });
+  const out = await file.createWritable();
+  await out.write(content);
+  await out.close(); // the file is replaced only here, once it is completely written
+  const files: { id: number; filename: string }[] = [], names: string[] = [];
+  for await (const n of (dir as any).keys() as AsyncIterable<string>) if (BACKUP_FILE.test(n)) files.push({ id: names.push(n) - 1, filename: n });
+  for (const i of oldBackups(files)) await dir.removeEntry(names[i]!).catch(() => {});
+}
+
+// Chromium has these, but TypeScript's DOM types do not list them yet.
+declare global {
+  interface FileSystemHandle {
+    queryPermission(o: { mode: 'read' | 'readwrite' }): Promise<PermissionState>;
+    requestPermission(o: { mode: 'read' | 'readwrite' }): Promise<PermissionState>;
+  }
 }

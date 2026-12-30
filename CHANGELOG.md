@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.5
+- The automatic backup now waits until you are using the browser, so Brave's "where to save" question never pops up while you are away, such as at midnight. Brave asks it unless "Ask where to save each file before downloading" is off; the backup screen now says so up front.
+- The question is no longer cancelled after a few seconds: you have time to answer it.
+- Back up every day or every week.
+- Where the browser allows an extension to choose a folder (Chrome does; Brave only with a flag), backups are written straight into that folder, with no question at all.
+
 ## 0.9.4
 - Backups and exports now remember your server address, sync ID and device name (never the password or keys). After a restore, Connect to server fills them in, so you only type your sync password.
 
